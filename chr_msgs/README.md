@@ -11,7 +11,11 @@ Plant inputs are separate from high-level references:
 - `/chr/reference`: desired base pose/twist and arm joint state
 - `/chr/actuator/palletrone`: rotor thrust and tilt-servo angles
 - `/chr/actuator/arm`: position-loop arm command
-- `/chr/state`: simulator or hardware state estimate
+- `/chr/state` carries the flight feedback, with a choice of EKF or ideal base state.
+- `/chr/ground_truth` carries an ideal `ChrState` at the same timestamp.
+- `/chr/imu/raw` and `/chr/imu/filtered` carry body-frame `sensor_msgs/Imu`.
+- `/chr/rtk/fix` carries `RtkFix` in local ENU with acquisition time,
+  per-axis variance and fusion status. Ignore coordinates for `NO_FIX`.
 - `/chr/diagnostics/flight`: final force, nominal/final/DOB-estimated torque, allocator,
   calibrated PWM and servo/thrust outputs
 - `/chr/diagnostics/ik`: DLS convergence, residual and conditioning metrics

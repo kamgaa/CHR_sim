@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Run the keyboard node on this terminal, including under WSL without GNOME."""
+
+from argparse import ArgumentParser
+from datetime import datetime
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
+
+
+def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('--headless', action='store_true', help='disable the MuJoCo viewer')
+    parser.add_argument('--ground-truth', action='store_true', help='use ideal base feedback')
+    parser.add_argument('--record', action='store_true', help='record a bag in ./bags')
+    args = parser.parse_args()
+    if not sys.stdin.isatty():
+        parser.error('run teleop_terminal in an interactive terminal')
+
+    config = Path(get_package_share_directory('chr_commander')) / 'config/commander.yaml'
+    keyboard = Path(get_package_prefix('chr_commander')) / 'lib/chr_commander/keyboard_commander'
+    launch_args = ['ros2', 'launch', 'bringup', 'simulation.launch.py', 'planner_mode:=dls_ik',
+                   'state_source:=' + ('ground_truth' if args.ground_truth else 'ekf'),
+                   'render:=' + ('false' if args.headless else 'true'),
+                   'record:=' + ('true' if args.record else 'false'),
+                   'bag_directory:=' + str(Path.cwd() / 'bags')]
+    log = Path.cwd() / 'log' / datetime.now().strftime('teleop-%Y%m%d-%H%M%S.log')
+    log.parent.mkdir(exist_ok=True)
+    print(f'Simulator log at {log}', flush=True)
+    with log.open('w') as output:
+        sim = subprocess.Popen(launch_args, stdin=subprocess.DEVNULL, stdout=output,
+                               stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            with subprocess.Popen([str(keyboard), '--ros-args', '--params-file', str(config)]) as keys:
+                try:
+                    while keys.poll() is None:
+                        try:
+                            sim.wait(timeout=0.2)
+                        except subprocess.TimeoutExpired:
+                            continue
+                        print(f'Simulation stopped. See {log}', file=sys.stderr)
+                        return 1
+                    return keys.returncode
+                except KeyboardInterrupt:
+                    return 0
+                finally:
+                    if keys.poll() is None:
+                        keys.send_signal(signal.SIGINT)
+        finally:
+            if sim.poll() is None:
+                sim.send_signal(signal.SIGINT)
+                sim.wait()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

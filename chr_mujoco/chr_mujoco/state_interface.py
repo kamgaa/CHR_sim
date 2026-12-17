@@ -1,10 +1,50 @@
 """Pure conversions from a MuJoCo snapshot to public ROS messages."""
 
-from chr_msgs.msg import ChrState
-from sensor_msgs.msg import JointState
+from dataclasses import replace
+
+from chr_msgs.msg import ChrState, RtkFix
+from sensor_msgs.msg import Imu, JointState
 
 from .model_names import ARM_JOINTS
 from .mujoco_plant import PlantSnapshot
+from .navigation import NavState
+from .sensors import ImuSample, RtkMeasurement
+
+
+def with_navigation(snapshot: PlantSnapshot, state: NavState, imu: ImuSample) -> PlantSnapshot:
+    """Replace every base feedback channel. Keep the separate arm and TCP data."""
+    return replace(snapshot, base_position=state.position, base_quaternion=state.quaternion,
+                   base_linear_velocity=state.velocity,
+                   base_angular_velocity=imu.filtered[3:] - state.gyro_bias)
+
+
+def make_imu(values, variance, stamp, attitude=None) -> Imu:
+    message = Imu()
+    message.header.frame_id = 'base'
+    message.header.stamp = stamp
+    if attitude is None:
+        message.orientation_covariance[0] = -1.
+    else:
+        # Zero covariance means unknown. This is an inertial attitude with drift.
+        q = message.orientation
+        q.w, q.x, q.y, q.z = attitude
+    a, w = message.linear_acceleration, message.angular_velocity
+    a.x, a.y, a.z = values[:3]
+    w.x, w.y, w.z = values[3:]
+    message.linear_acceleration_covariance[::4] = variance[:3]
+    message.angular_velocity_covariance[::4] = variance[3:]
+    return message
+
+
+def make_rtk(fix: RtkMeasurement, fused: bool) -> RtkFix:
+    message = RtkFix()
+    message.header.frame_id = 'world'
+    message.header.stamp = fix.stamp
+    message.status = int(fix.status)
+    message.position.x, message.position.y, message.position.z = fix.position
+    message.variance_m2 = fix.variance.tolist()
+    message.fused = fused
+    return message
 
 
 def make_chr_state(snapshot: PlantSnapshot, stamp) -> ChrState:

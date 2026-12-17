@@ -7,7 +7,7 @@ Palletrone flight controller, arm controller and automatic rosbag recording.
 ros2 launch bringup simulation.launch.py planner_mode:=hold render:=true
 ```
 
-Bags are written below `~/Desktop/ar_ws/src/data_logging/bags`. Pass
+Bags are written below `~/Desktop/chr_sim_ws/src/data_logging/bags`. Pass
 `record:=false` to disable recording for a run, or override `bag_directory` to
 choose another destination.
 
@@ -19,5 +19,7 @@ recording behavior and logging arguments:
 ros2 launch bringup teleop.launch.py render:=true
 ```
 
-The separate terminal is required because ROS launch subprocesses do not inherit
-interactive stdin reliably.
+For WSL or an existing terminal, run `ros2 run bringup teleop_terminal`.
+The keyboard node reads this terminal directly. Q or Esc stops both the keyboard
+and simulation. Optional switches include `--record` (saves to `./bags`),
+`--headless` and `--ground-truth`. See [the sensor guide](../SENSORS_KO.md).

@@ -22,6 +22,10 @@ from launch_ros.substitutions import FindPackageShare
 
 RECORDED_TOPICS = (
     '/chr/state',
+    '/chr/ground_truth',
+    '/chr/imu/raw',
+    '/chr/imu/filtered',
+    '/chr/rtk/fix',
     '/chr/reference',
     '/chr/target/tcp_pose',
     '/chr/target/whole_body',
@@ -60,6 +64,9 @@ def generate_launch_description():
     record = LaunchConfiguration('record')
     return LaunchDescription([
         DeclareLaunchArgument(
+            'state_source', default_value='ekf', choices=['ekf', 'ground_truth'],
+            description='Base feedback for /chr/state (IMU + RTK EKF or ideal state)'),
+        DeclareLaunchArgument(
             'planner_mode', default_value='hold',
             description='CHR planner: hold, dls_ik or external'),
         DeclareLaunchArgument(
@@ -78,6 +85,7 @@ def generate_launch_description():
             package='chr_mujoco', executable='simulator_node',
             name='chr_mujoco',
             parameters=[config('chr_mujoco', 'simulator.yaml'), {
+                'state_source': LaunchConfiguration('state_source'),
                 'render': ParameterValue(render, value_type=bool)}],
             output='screen'),
         Node(

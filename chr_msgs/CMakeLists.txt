@@ -13,6 +13,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ChrState.msg"
   "msg/FlightDiagnostics.msg"
   "msg/PalletroneCommand.msg"
+  "msg/RtkFix.msg"
   DEPENDENCIES geometry_msgs std_msgs)
 
 ament_export_dependencies(rosidl_default_runtime)

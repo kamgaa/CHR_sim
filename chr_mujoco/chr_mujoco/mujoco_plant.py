@@ -168,12 +168,22 @@ class MuJoCoPlant:
     def step(self) -> None:
         mujoco.mj_step(self.model, self.data)
 
+    def navigation_sensors(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Read site specific force, body rate and antenna position for the last step."""
+        accel, gyro, antenna = SENSORS['navigation']
+        return (self._sensor_data(accel, 3), self._sensor_data(gyro, 3),
+                self._sensor_data(antenna, 3))
+
     def snapshot(self) -> PlantSnapshot:
         base_qpos = int(self.model.jnt_qposadr[self._base_id])
         base_qvel = int(self.model.jnt_dofadr[self._base_id])
         torque_meas = np.asarray([
             self._sensor_data(name, 1)[0] for name in SENSORS['arm_torque']])
-        mujoco.mj_fullM(self.model, self._mass_matrix, self.data.qM)
+        if hasattr(self.data, 'qM'):
+            mujoco.mj_fullM(self.model, self._mass_matrix, self.data.qM)
+        else:
+            # Newer bindings take MjData directly and no longer expose qM.
+            mujoco.mj_fullM(self.model, self.data, self._mass_matrix)
         torque_dyn = (
             self._mass_matrix @ self.data.qacc + self.data.qfrc_bias
         )[self._joint_qvel_addresses].copy()

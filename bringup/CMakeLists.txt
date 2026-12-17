@@ -7,4 +7,5 @@ install(DIRECTORY launch
   PATTERN "__pycache__" EXCLUDE
   PATTERN "*.pyc" EXCLUDE)
 install(FILES README.md DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/teleop_terminal DESTINATION lib/${PROJECT_NAME})
 ament_package()

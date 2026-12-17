@@ -47,6 +47,8 @@
     <geom name="floor" type="plane" size="5 5 0.1" material="groundplane"/>
     <body name="base" pos="0 0 1.2">
       <include file="palletrone.xml"/>
+      <!-- The IMU and RTK phase centre coincide with the controlled base origin. -->
+      <site name="base_imu" size="0.004" rgba="0 0 0 0"/>
       <!-- Mount translation is expressed in the Palletrone body frame. Keep
            the matching transform in ChrKinematics::tcp_in_world synchronized. -->
       <body name="arm_mount" pos="-0.10 0 -0.13">
@@ -81,8 +83,11 @@
   </actuator>
 
   <sensor>
-    <!-- Ideal sensors keep the logging API hardware-compatible. Noise and
-         latency can be added later without changing the ROS message contract. -->
+    <!-- chr_mujoco models the IMU electronics and the RTK receiver in simulation time. -->
+    <accelerometer name="base_accel" site="base_imu"/>
+    <gyro name="base_gyro" site="base_imu"/>
+    <framepos name="rtk_antenna" objtype="site" objname="base_imu"/>
+    <!-- Joint and TCP sensors remain ideal. -->
     <jointactuatorfrc name="J1_torque_sensor" joint="J1"/>
     <jointactuatorfrc name="J2_torque_sensor" joint="J2"/>
     <jointactuatorfrc name="J3_torque_sensor" joint="J3"/>

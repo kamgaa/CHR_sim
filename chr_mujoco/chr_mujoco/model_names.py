@@ -13,6 +13,7 @@ ACTUATORS = {
 }
 
 SENSORS = {
+    'navigation': ('base_accel', 'base_gyro', 'rtk_antenna'),
     'arm_torque': tuple(f'J{i}_torque_sensor' for i in range(1, 4)),
     'tcp_position': ('tcp_position_sensor',),
     'tcp_orientation': ('tcp_orientation_sensor',),

@@ -6,6 +6,7 @@
   <maintainer email="chldbwls08@seoultech.ac.kr">youjins18</maintainer>
   <license>TODO</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>ament_index_python</exec_depend>
   <exec_depend>arm_controller</exec_depend>
   <exec_depend>chr_commander</exec_depend>
   <exec_depend>chr_controller</exec_depend>

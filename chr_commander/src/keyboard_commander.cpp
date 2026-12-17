@@ -216,7 +216,11 @@ class KeyboardCommander final : public rclcpp::Node {
 
   void poll_keyboard() {
     char key = 0;
-    while (read(STDIN_FILENO, &key, 1) > 0) handle_key(key);
+    while (read(STDIN_FILENO, &key, 1) > 0) {
+      handle_key(key);
+      // Q/Esc restores canonical input. A second read would block until Enter.
+      if (!rclcpp::ok()) return;
+    }
     if (trajectory_active_ && target_initialized_) {
       update_trajectory();
       publish_target();

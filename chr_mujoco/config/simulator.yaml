@@ -7,3 +7,26 @@ chr_mujoco:
     command_timeout_s: 0.2
     initial_base_position: [0.0, 0.0, 1.2]
     initial_joint_position: [0.0, 0.0, 0.0]
+    state_source: ekf  # simulation.launch.py also exposes state_source:=ground_truth
+    sensors:
+      seed: 42
+      # Input densities in (m/s^2) and (rad/s) per sqrt(Hz), sampled at physics_hz
+      accel_noise_density: 0.002
+      gyro_noise_density: 0.0002
+      accel_bias_std: 0.02       # m/s^2
+      gyro_bias_std: 0.001      # rad/s
+      accel_bias_walk: 0.0003   # (m/s^2)/sqrt(s)
+      gyro_bias_walk: 0.00002   # (rad/s)/sqrt(s)
+      accel_lpf_hz: 30.0        # 0 bypasses the corresponding LPF
+      gyro_lpf_hz: 45.0
+      gyro_calibration_s: 2.0   # simulated static preflight batch, 0 disables
+      initial_yaw_rad: 0.0      # independent IMU heading prior
+      # Local ENU, one antenna. Illustrative starting values, not hardware calibration.
+      rtk_hz: 10.0
+      rtk_delay_s: 0.08
+      rtk_xy_std_m: 0.015       # per horizontal axis
+      rtk_z_std_m: 0.03
+      rtk_float_scale: 10.0     # standard deviation multiplier for FLOAT
+      rtk_float_probability: 0.0
+      rtk_dropout_probability: 0.0
+      rtk_gate_squared: 25.0    # normalized innovation squared

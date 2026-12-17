@@ -3,8 +3,11 @@
 ROS 2 Humble and MuJoCo simulation of a Palletrone carrying a three-joint
 cone-harvesting arm.
 
-한국어 설치·구동·수정 안내는 [`SIMULATION_MANUAL_KO.md`](SIMULATION_MANUAL_KO.md)를
-참조하십시오.
+**[WSL 실행 및 센서 설정 안내](SENSORS_KO.md)** · [센서 파라미터](chr_mujoco/config/simulator.yaml)
+
+The default flight feedback is the IMU + RTK error-state EKF. The simulated
+IMU supplies yaw independently. Compare `/chr/state` with `/chr/ground_truth`
+or run with `state_source:=ground_truth` for ideal feedback.
 
 ## Architecture
 
@@ -41,7 +44,7 @@ always zero, so the independent coordinates are
 ## Build
 
 ```bash
-cd ~/Desktop/ar_ws
+cd ~/chr_sensor_ws
 source /opt/ros/humble/setup.bash
 colcon build --symlink-install
 source install/setup.bash
@@ -51,6 +54,14 @@ The Python `mujoco` package and NumPy must be available to the same Python used 
 ROS 2. Native MuJoCo 3.x is not linked by the controllers.
 
 ## Run
+
+Keyboard teleop in the current terminal (WSL or Linux). Press Q to stop the
+whole stack. Add `--record` to save a bag in `./bags`, `--ground-truth` for
+ideal feedback or `--headless` to disable the viewer.
+
+```bash
+ros2 run bringup teleop_terminal
+```
 
 Hold mode:
 
@@ -89,7 +100,7 @@ normalizes the quaternion and clamps arm joint limits before republishing.
 
 ## Data logging
 
-Simulation launches record the control and diagnostic topics by default. See
+The launch files record the control, sensor and diagnostic topics by default. See
 [`data_logging/README.md`](data_logging/README.md) for bag conversion and MATLAB
 plots. Set `record:=false` to run without recording.
 

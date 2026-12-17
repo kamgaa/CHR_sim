@@ -20,6 +20,9 @@ def generate_launch_description():
     bag_directory = LaunchConfiguration('bag_directory')
     return LaunchDescription([
         DeclareLaunchArgument(
+            'state_source', default_value='ekf', choices=['ekf', 'ground_truth'],
+            description='Base feedback for /chr/state'),
+        DeclareLaunchArgument(
             'render', default_value='true',
             description='Open the passive MuJoCo viewer'),
         DeclareLaunchArgument(
@@ -37,6 +40,7 @@ def generate_launch_description():
                     ThisLaunchFileDir(), 'simulation.launch.py'])),
             launch_arguments={
                 'planner_mode': 'dls_ik',
+                'state_source': LaunchConfiguration('state_source'),
                 'render': render,
                 'record': record,
                 'bag_directory': bag_directory,
