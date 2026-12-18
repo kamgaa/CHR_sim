@@ -21,6 +21,8 @@ install(FILES README.md DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_allocation test/test_allocation.cpp)
+  target_include_directories(test_allocation PRIVATE include)
   ament_add_gtest(test_thrust_model test/test_thrust_model.cpp)
   target_include_directories(test_thrust_model PRIVATE include)
 endif()

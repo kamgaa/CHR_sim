@@ -1,0 +1,16 @@
+palletrone_flight_controller:
+  ros__parameters:
+    # Applied after the common PID, DOB, and CINE77 settings. Airframe only.
+    rotor_layout: palletrone_380
+    dob_cutoff_hz: 0.318  # Applies to both Palletrone 380 modes.
+    mass_kg: 2.82957212412
+    gravity: 9.81
+    # Neutral composite inertia about the COM, expressed in the airframe axes.
+    inertia_diagonal_kg_m2: [0.135593246, 0.139056607, 0.256172407]
+    rotor_radius_m: 0.380
+    tilt_axis_above_com_m: 0.011643739901
+    reaction_torque_coefficient: 0.01813375165
+    minimum_thrust_n: 0.5
+    # 80% bench point. The MJCF itself permits 49.18 N at full throttle.
+    maximum_thrust_n: 38.4616813
+    maximum_servo_angle_rad: 0.7853981633974483  # XL430 flight tilt, +/-45 deg

@@ -9,6 +9,8 @@ import math
 import mujoco
 import numpy as np
 
+from .imu_model import AirframeVibration, ImuLowPass, IntervalAverage
+
 
 @dataclass(frozen=True)
 class SensorConfig:
@@ -21,6 +23,15 @@ class SensorConfig:
     gyro_bias_walk: float = 0.00002
     accel_lpf_hz: float = 30.0
     gyro_lpf_hz: float = 45.0
+    lpf_order: int = 1
+    combined_hz: float = 0.
+    vibration_scale: float = 0.
+    rotor_band_hz: tuple = (100.,) * 6
+    rotor_width_hz: tuple = (8.,) * 6
+    rotor_rms: tuple = (0.,) * 6
+    broadband_rms: tuple = (0.,) * 6
+    gyro_resonance_rms: tuple = (0.,) * 3
+    gyro_offset: tuple = (0.,) * 3
     gyro_calibration_s: float = 2.0
     initial_yaw_rad: float = 0.0
     rtk_hz: float = 10.0
@@ -36,8 +47,23 @@ class SensorConfig:
         if not math.isfinite(dt) or dt <= 0:
             raise ValueError('physics dt must be finite and positive')
         for name, value in vars(self).items():
+            if name in ('rotor_band_hz', 'rotor_width_hz', 'rotor_rms', 'broadband_rms',
+                        'gyro_offset', 'gyro_resonance_rms'):
+                v = np.asarray(value)
+                length = 3 if name.startswith('gyro_') else 6
+                if v.shape != (length,) or not np.all(np.isfinite(v)):
+                    raise ValueError(f'invalid IMU vector {name}')
+                if name != 'gyro_offset' and np.any(v < 0):
+                    raise ValueError(f'negative IMU parameter {name}')
+                continue
             if not math.isfinite(value) or (name != 'initial_yaw_rad' and value < 0):
                 raise ValueError(f'invalid sensor parameter {name}={value}')
+        if self.lpf_order not in (1, 2) or self.combined_hz > 1 / dt:
+            raise ValueError('invalid LPF order or IMU logging rate')
+        if self.vibration_scale and (min(self.rotor_width_hz) <= 0 or
+                                     min(self.rotor_band_hz) <= 0 or
+                                     max(self.rotor_band_hz) >= 0.5 / dt):
+            raise ValueError('rotor bands must be positive and below Nyquist')
         if max(self.gyro_lpf_hz, self.accel_lpf_hz) >= 0.5 / dt:
             raise ValueError('LPF cutoff must be below half the IMU rate (0 bypasses LPF)')
         if not 0 < self.rtk_hz <= 1 / dt:
@@ -70,6 +96,7 @@ class ImuSample:
     filtered: np.ndarray    # same order, with preflight gyro zero removed
     attitude: np.ndarray    # gyro integration, independent of the RTK solution
     heading: float
+    combined: np.ndarray | None = None
 
 
 class Imu:
@@ -77,15 +104,14 @@ class Imu:
         self.dt = dt
         self._rng = rng
         self._bias = rng.normal(size=6) * np.repeat([cfg.accel_bias_std, cfg.gyro_bias_std], 3)
+        self._bias[3:] += cfg.gyro_offset
         self._walk = np.repeat([cfg.accel_bias_walk, cfg.gyro_bias_walk], 3) * math.sqrt(dt)
         self._white = np.repeat(
             [cfg.accel_noise_density, cfg.gyro_noise_density], 3) / math.sqrt(dt)
-        self._alpha = np.repeat([
-            -math.expm1(-2 * math.pi * hz * dt) if hz else 1.
-            for hz in (cfg.accel_lpf_hz, cfg.gyro_lpf_hz)], 3)
-        self.raw_variance = self._white ** 2
-        self.filtered_variance = self.raw_variance.copy()
-        self._filtered = None
+        self._vibration = AirframeVibration(cfg, dt) if cfg.vibration_scale else None
+        self._filter = ImuLowPass(cfg, dt, self._white**2, self._vibration)
+        self.raw_variance, self.filtered_variance = self._filter.variances(0.)
+        self._combined = IntervalAverage(cfg.combined_hz, dt) if cfg.combined_hz else None
         self._attitude = yaw_quaternion(cfg.initial_yaw_rad)
         # Equivalent to the mean of a preflight, zero-rate batch with constant bias.
         # Neither the true bias nor the plant attitude is passed to the filter.
@@ -93,20 +119,18 @@ class Imu:
         if cfg.gyro_calibration_s:
             self._zero = rng.normal(self._bias[3:], cfg.gyro_residual_std)
 
-    def read(self, specific_force: np.ndarray, rate: np.ndarray) -> ImuSample:
+    def read(self, specific_force: np.ndarray, rate: np.ndarray, thrust_ratio=0.) -> ImuSample:
         self._bias += self._walk * self._rng.normal(size=6)
         raw = np.concatenate((specific_force, rate)) + self._bias + self._white * self._rng.normal(size=6)
-        if self._filtered is None:
-            self._filtered = raw.copy()
-        else:
-            self._filtered += self._alpha * (raw - self._filtered)
-            self.filtered_variance = ((1 - self._alpha)**2 * self.filtered_variance
-                                      + self._alpha**2 * self.raw_variance)
-        filtered = self._filtered.copy()
+        if self._vibration is not None:
+            raw += self._vibration.read(thrust_ratio)
+            self.raw_variance, self.filtered_variance = self._filter.variances(self._vibration.gain)
+        combined = self._combined.add(raw) if self._combined else None
+        filtered = self._filter.apply(raw)
         filtered[3:] -= self._zero
         mujoco.mju_quatIntegrate(self._attitude, filtered[3:], self.dt)
         self._attitude /= np.linalg.norm(self._attitude)
-        return ImuSample(raw, filtered, self._attitude.copy(), yaw(self._attitude))
+        return ImuSample(raw, filtered, self._attitude.copy(), yaw(self._attitude), combined)
 
 
 class FixStatus(IntEnum):

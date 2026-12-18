@@ -52,6 +52,12 @@
       <!-- Mount translation is expressed in the Palletrone body frame. Keep
            the matching transform in ChrKinematics::tcp_in_world synchronized. -->
       <body name="arm_mount" pos="-0.10 0 -0.13">
+        <!-- Passive bending at the attachment, in body X and Y. Stiffness in
+             N m/rad and damping in N m s/rad are illustrative starting values. -->
+        <joint name="mount_roll" type="hinge" axis="1 0 0" armature="0"
+               stiffness="220" damping="1.0" range="-0.035 0.035"/>
+        <joint name="mount_pitch" type="hinge" axis="0 1 0" armature="0"
+               stiffness="220" damping="0.55" range="-0.035 0.035"/>
         <include file="arm.xml"/>
       </body>
     </body>
@@ -96,6 +102,7 @@
   </sensor>
 
   <keyframe>
-    <key name="home" qpos="0 0 1.2 1 0 0 0 0 0 0 0 0 0 0" ctrl="14.41 14.41 14.41 14.41 0 0 0 0 0 0 0"/>
+    <!-- Use qpos0 so home is valid with either a flexible or a rigid mount. -->
+    <key name="home" ctrl="14.41 14.41 14.41 14.41 0 0 0 0 0 0 0"/>
   </keyframe>
 </mujoco>

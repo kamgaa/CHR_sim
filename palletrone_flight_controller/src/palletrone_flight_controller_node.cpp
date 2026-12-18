@@ -11,12 +11,12 @@
 #include "chr_msgs/msg/chr_state.hpp"
 #include "chr_msgs/msg/flight_diagnostics.hpp"
 #include "chr_msgs/msg/palletrone_command.hpp"
+#include "palletrone_flight_controller/allocation.hpp"
 #include "palletrone_flight_controller/thrust_model.hpp"
 #include "rclcpp/rclcpp.hpp"
 
 namespace {
 using Vec3 = std::array<double, 3>;
-using Vec4 = std::array<double, 4>;
 
 // Controller estimates include sub-percent uncertainty relative to the measured
 // MuJoCo plant (5.874 kg, 0.230 m, 0.018 N m/N). The plant remains unchanged.
@@ -91,12 +91,6 @@ Vec3 orientation_error(const Quaternion &current_input, const Quaternion &desire
   return {2.0 * sign * error.x, 2.0 * sign * error.y, 2.0 * sign * error.z};
 }
 
-struct Allocation {
-  Vec4 thrust{};
-  Vec4 servo{};
-  double residual{0.0};
-  bool saturated{false};
-};
 }  // namespace
 
 class PalletroneFlightController final : public rclcpp::Node {
@@ -132,7 +126,24 @@ class PalletroneFlightController final : public rclcpp::Node {
     pwm_max_us_ = declare_parameter("pwm_max_us", 1900.0);
     pwm_normalized_limit_ = declare_parameter("pwm_normalized_limit", 0.8);
     reference_timeout_s_ = declare_parameter("reference_timeout_s", 0.5);
+    const auto layout = declare_parameter<std::string>("rotor_layout", "chr");
+    if (layout != "chr" && layout != "palletrone_380") {
+      throw std::runtime_error("unknown rotor_layout: " + layout);
+    }
+    const double pivot_height = declare_parameter("tilt_axis_above_com_m", 0.);
+    const double com_x = declare_parameter("com_x_m", 0.);
+    const double com_y = declare_parameter("com_y_m", 0.);
+    if (!std::isfinite(com_x) || !std::isfinite(com_y)) {
+      throw std::runtime_error("invalid horizontal COM offset");
+    }
+    if (!std::isfinite(pivot_height)) throw std::runtime_error("invalid tilt pivot height");
     validate_parameters();
+    geometry_ = {layout == "palletrone_380", rotor_radius_m_, reaction_coefficient_,
+                 pivot_height, minimum_thrust_n_, maximum_thrust_n_, maximum_servo_angle_rad_,
+                 com_x, com_y};
+    RCLCPP_INFO(get_logger(), "Flight layout=%s mass=%.5f kg radius=%.3f m DOB=%s (%.3f Hz)",
+                layout.c_str(), mass_kg_, rotor_radius_m_, dob_enabled_ ? "on" : "off",
+                dob_cutoff_hz_);
 
     state_subscriber_ = create_subscription<chr_msgs::msg::ChrState>(
       "/chr/state", 1, [this](const chr_msgs::msg::ChrState::SharedPtr message) {
@@ -179,71 +190,6 @@ class PalletroneFlightController final : public rclcpp::Node {
     }
   }
 
-  Allocation allocate(const Vec3 &body_force, const Vec3 &body_torque) const {
-    Vec4 vertical{
-      body_force[2] / 4.0, body_force[2] / 4.0,
-      body_force[2] / 4.0, body_force[2] / 4.0};
-    bool saturated = false;
-
-    // Scale each torque component as a group when a rotor reaches its limit.
-    const auto apply_delta = [&](const Vec4 &delta) {
-      double factor = 1.0;
-      for (std::size_t i = 0; i < vertical.size(); ++i) {
-        if (delta[i] > 0.0) {
-          factor = std::min(factor, (maximum_thrust_n_ - vertical[i]) / delta[i]);
-        } else if (delta[i] < 0.0) {
-          factor = std::min(factor, (minimum_thrust_n_ - vertical[i]) / delta[i]);
-        }
-      }
-      factor = std::clamp(factor, 0.0, 1.0);
-      saturated = saturated || factor < 0.999999;
-      for (std::size_t i = 0; i < vertical.size(); ++i) vertical[i] += factor * delta[i];
-    };
-
-    // X-configuration: rotor order is (+x,+y), (-x,+y), (-x,-y), (+x,-y).
-    const double diagonal_coordinate = std::max(rotor_radius_m_ / std::sqrt(2.0), 1e-6);
-    const double roll_delta = body_torque[0] / (4.0 * diagonal_coordinate);
-    apply_delta({roll_delta, roll_delta, -roll_delta, -roll_delta});
-    const double pitch_delta = body_torque[1] / (4.0 * diagonal_coordinate);
-    apply_delta({-pitch_delta, pitch_delta, pitch_delta, -pitch_delta});
-    const double yaw_delta = body_torque[2] / std::max(4.0 * reaction_coefficient_, 1e-6);
-    apply_delta({yaw_delta, -yaw_delta, yaw_delta, -yaw_delta});
-
-    Allocation result;
-    constexpr double inverse_sqrt_two = 0.7071067811865476;
-    const std::array<Vec3, 4> tangent{{
-      {inverse_sqrt_two, -inverse_sqrt_two, 0.0},
-      {inverse_sqrt_two, inverse_sqrt_two, 0.0},
-      {-inverse_sqrt_two, inverse_sqrt_two, 0.0},
-      {-inverse_sqrt_two, -inverse_sqrt_two, 0.0},
-    }};
-    for (std::size_t i = 0; i < result.servo.size(); ++i) {
-      // For this X layout, Sum(t_i t_i^T) = 2I.
-      const double horizontal = 0.5 * (
-        body_force[0] * tangent[i][0] + body_force[1] * tangent[i][1]);
-      result.servo[i] = std::clamp(
-        std::atan2(horizontal, std::max(vertical[i], 0.1)),
-        -maximum_servo_angle_rad_, maximum_servo_angle_rad_);
-    }
-    for (std::size_t i = 0; i < result.thrust.size(); ++i) {
-      const double unclamped = vertical[i] / std::max(std::cos(result.servo[i]), 0.2);
-      result.thrust[i] = std::clamp(unclamped, minimum_thrust_n_, maximum_thrust_n_);
-      saturated = saturated || std::abs(result.thrust[i] - unclamped) > 1e-9;
-    }
-
-    Vec3 achieved{0.0, 0.0, 0.0};
-    for (std::size_t i = 0; i < result.thrust.size(); ++i) {
-      achieved[0] += result.thrust[i] * std::sin(result.servo[i]) * tangent[i][0];
-      achieved[1] += result.thrust[i] * std::sin(result.servo[i]) * tangent[i][1];
-      achieved[2] += result.thrust[i] * std::cos(result.servo[i]);
-    }
-    const Vec3 residual = subtract(body_force, achieved);
-    result.residual = std::sqrt(
-      residual[0] * residual[0] + residual[1] * residual[1] + residual[2] * residual[2]);
-    result.saturated = saturated;
-    return result;
-  }
-
   void update() {
     if (!state_ || !reference_) return;
     if ((now() - last_reference_time_).seconds() > reference_timeout_s_) {
@@ -287,8 +233,7 @@ class PalletroneFlightController final : public rclcpp::Node {
       reference_->base_twist.angular.x, reference_->base_twist.angular.y,
       reference_->base_twist.angular.z};
     const Vec3 attitude_error = orientation_error(current, desired);
-    // The suspended arm produces a constant gravity moment. A bounded
-    // integrator removes the steady tilt without allowing unlimited windup.
+    // Remove steady attitude errors from persistent external moments.
     for (std::size_t i = 0; i < attitude_integral_.size(); ++i) {
       attitude_integral_[i] = std::clamp(
         attitude_integral_[i] + attitude_error[i] / control_hz_,
@@ -314,7 +259,8 @@ class PalletroneFlightController final : public rclcpp::Node {
     }
 
     const Vec3 body_force = world_to_body(current, world_force);
-    const Allocation allocation = allocate(body_force, body_torque);
+    const auto allocation = palletrone_flight_controller::allocate_x(
+      body_force, body_torque, geometry_);
     chr_msgs::msg::PalletroneCommand command;
     command.header.stamp = now();
     command.header.frame_id = "base";
@@ -351,6 +297,7 @@ class PalletroneFlightController final : public rclcpp::Node {
     diagnostics_publisher_->publish(diagnostics);
   }
 
+  palletrone_flight_controller::RotorGeometry geometry_{};
   double control_hz_{250.0};
   double mass_kg_{kEstimatedMassKg};
   double gravity_{9.81};

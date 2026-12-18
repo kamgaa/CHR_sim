@@ -1,0 +1,12 @@
+palletrone_flight_controller:
+  ros__parameters:
+    # Fixed trim at zero pitch of the loaded assembly. No tool-angle input.
+    mass_kg: 5.1327936958
+    com_x_m: 0.04372845
+    com_y_m: 0.00010340
+    tilt_axis_above_com_m: 0.08034556
+    inertia_diagonal_kg_m2: [0.17555, 4.02818, 4.10920]
+    attitude_kp: [8.0, 20.0, 9.0]
+    attitude_ki: [3.0, 2.6, 1.0]
+    attitude_kd: [2.0, 7.5, 8.0]
+    dob_gain: [1.0, 0.2, 1.0]

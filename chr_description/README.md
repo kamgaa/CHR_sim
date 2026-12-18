@@ -1,7 +1,7 @@
 # chr_description
 
 `chr` means **cone harvest robot**: a four-tilting-rotor Palletrone with the
-three-command-coordinate harvesting arm rigidly attached to its underside.
+three-command-coordinate harvesting arm on a compliant mount underneath.
 
 ## Model composition
 
@@ -18,9 +18,11 @@ scale and X-configuration transforms. All arm meshes are copied without geometri
 modification from `cone_harvester_sim`. The attachment transform is the
 `arm_mount` body in `chr.xml`; it is currently `(-0.10, 0, -0.13) m` in the
 Palletrone body frame, so the arm is shifted 10 cm along body -X and remains
-immediately below the BODY mesh. When this transform changes, update the matching
-fixed transform in `chr_controller/src/chr_dynamics_library.cpp` so DLS-IK and
-MuJoCo use identical kinematics.
+immediately below the BODY mesh. Two passive hinges at the same pivot account for
+roll and pitch flex under load. Their spring and damping values are simulation
+assumptions. The IK chain in `chr_controller/src/chr_dynamics_library.cpp` uses
+the nominal transform at zero deflection. The two axes are absent when the ROS
+plant compiles the rigid variant using `mujoco.MjSpec` (tested with 3.17.0).
 
 The visible robot palette is black structure, white printed/housing parts and
 orange propellers/TCP. The desired TCP marker is a blue position sphere plus an

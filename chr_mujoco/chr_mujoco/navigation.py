@@ -138,10 +138,11 @@ class Navigation:
         self._pending: deque[tuple[ImuSample, RtkMeasurement | None]] = deque()
         self._tick = 0
 
-    def step(self, force, rate, antenna, stamp=None) -> tuple[ImuSample, RtkMeasurement | None, bool]:
+    def step(self, force, rate, antenna, stamp=None, *,
+             thrust_ratio=0.) -> tuple[ImuSample, RtkMeasurement | None, bool]:
         # mj_step exposes the site sensors at the start of [k, k+1]. A fix
         # belongs before its corresponding IMU increment, even if it arrives late.
-        sample = self.imu.read(force, rate)
+        sample = self.imu.read(force, rate, thrust_ratio)
         measurement = self.receiver.sample(self._tick, antenna, stamp)
         self._tick += 1
         self._pending.append((sample, measurement))

@@ -20,6 +20,12 @@ def generate_launch_description():
     bag_directory = LaunchConfiguration('bag_directory')
     return LaunchDescription([
         DeclareLaunchArgument(
+            'flexible_mount', default_value='true', choices=['true', 'false'],
+            description='Allow passive roll and pitch at the arm attachment'),
+        DeclareLaunchArgument(
+            'motor_lag', default_value='true', choices=['true', 'false'],
+            description='Apply first-order rotor speed dynamics'),
+        DeclareLaunchArgument(
             'state_source', default_value='ekf', choices=['ekf', 'ground_truth'],
             description='Base feedback for /chr/state'),
         DeclareLaunchArgument(
@@ -41,6 +47,8 @@ def generate_launch_description():
             launch_arguments={
                 'planner_mode': 'dls_ik',
                 'state_source': LaunchConfiguration('state_source'),
+                'flexible_mount': LaunchConfiguration('flexible_mount'),
+                'motor_lag': LaunchConfiguration('motor_lag'),
                 'render': render,
                 'record': record,
                 'bag_directory': bag_directory,

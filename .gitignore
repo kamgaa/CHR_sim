@@ -1,2 +1,9 @@
 __pycache__/
 *.pyc
+*.ulg
+*.db3
+*.mcap
+rosbag2_*/
+/build/
+/install/
+/log/

@@ -15,6 +15,8 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--headless', action='store_true', help='disable the MuJoCo viewer')
     parser.add_argument('--ground-truth', action='store_true', help='use ideal base feedback')
+    parser.add_argument('--no-motor-lag', action='store_true', help='apply rotor thrust instantly')
+    parser.add_argument('--rigid-mount', action='store_true', help='fix the arm to the airframe')
     parser.add_argument('--record', action='store_true', help='record a bag in ./bags')
     args = parser.parse_args()
     if not sys.stdin.isatty():
@@ -24,6 +26,8 @@ def main():
     keyboard = Path(get_package_prefix('chr_commander')) / 'lib/chr_commander/keyboard_commander'
     launch_args = ['ros2', 'launch', 'bringup', 'simulation.launch.py', 'planner_mode:=dls_ik',
                    'state_source:=' + ('ground_truth' if args.ground_truth else 'ekf'),
+                   'motor_lag:=' + ('false' if args.no_motor_lag else 'true'),
+                   'flexible_mount:=' + ('false' if args.rigid_mount else 'true'),
                    'render:=' + ('false' if args.headless else 'true'),
                    'record:=' + ('true' if args.record else 'false'),
                    'bag_directory:=' + str(Path.cwd() / 'bags')]

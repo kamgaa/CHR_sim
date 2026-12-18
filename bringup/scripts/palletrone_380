@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Publish Palletrone base references without TCP planning or arm control."""
+
+import argparse
+from datetime import datetime
+import math
+import os
+from pathlib import Path
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.utilities import remove_ros_args
+from geometry_msgs.msg import PoseStamped
+from std_msgs.msg import Float64
+from chr_msgs.msg import ChrReference, ChrState
+
+
+KEYS = """Palletrone 380 XL430 | target in the world frame
+  W/S  X +/- 10 cm    A/D  Y +/- 10 cm    R/F  Z +/- 5 cm
+  I/K  roll +/- 3 deg  J/L  pitch +/- 3 deg  U/O  yaw +/- 5 deg
+  Space  hold position, level roll/pitch    0  home at 0.65 m
+  P  print target    ?  help    Q/Esc  quit"""
+
+
+def set_rpy(q, roll, pitch, yaw):
+    cr, cp, cy = [math.cos(a / 2) for a in (roll, pitch, yaw)]
+    sr, sp, sy = [math.sin(a / 2) for a in (roll, pitch, yaw)]
+    q.w, q.x = cr*cp*cy + sr*sp*sy, sr*cp*cy - cr*sp*sy
+    q.y, q.z = cr*sp*cy + sr*cp*sy, cr*cp*sy - sr*sp*cy
+
+
+def get_rpy(q):
+    return [math.atan2(2*(q.w*q.x + q.y*q.z), 1 - 2*(q.x*q.x + q.y*q.y)),
+            math.asin(max(-1., min(1., 2*(q.w*q.y - q.z*q.x)))),
+            math.atan2(2*(q.w*q.z + q.x*q.y), 1 - 2*(q.y*q.y + q.z*q.z))]
+
+
+class FlightReference(Node):
+    def __init__(self, boom=False, keyboard_input=True):
+        super().__init__('palletrone_reference')
+        self.target = [0., 0., .65, 0., 0., 0.]
+        self.command = self.target.copy()
+        self.measured = None
+        # The loaded airframe has much more pitch and yaw inertia.
+        self.rates = (.4, .4, .3, math.radians(18),
+                      math.radians(5 if boom else 18), math.radians(3 if boom else 12))
+        self.boom_pub = None
+        self.boom_deg = 0.
+        self.help_text = KEYS
+        if boom and keyboard_input:
+            self.boom_pub = self.create_publisher(Float64, '/chr/xm430/target_deg', 1)
+            self.create_subscription(Float64, '/chr/xm430/target_deg', self.on_boom, 1)
+            self.help_text += '\n  T/G  gripper up/down 1 deg    B  level boom (range +/-15 deg)'
+        self.pub = self.create_publisher(ChrReference, '/chr/reference', 1)
+        self.create_subscription(ChrState, '/chr/state', self.on_state, 1)
+        self.create_subscription(PoseStamped, '/chr/target/base_pose', self.on_pose, 1)
+        self.create_timer(.01, self.publish)
+
+    def on_boom(self, msg):
+        if math.isfinite(msg.data):
+            self.boom_deg = max(-15., min(15., msg.data))
+
+    def on_state(self, msg):
+        if self.measured is None:
+            print('Flight feedback ready. Target Z = 0.65 m.', flush=True)
+        self.measured = msg.base_pose
+
+    def on_pose(self, msg):
+        p, q = msg.pose.position, msg.pose.orientation
+        if (msg.header.frame_id not in ('world', '') or
+                not all(math.isfinite(v) for v in (p.x, p.y, p.z, q.w, q.x, q.y, q.z)) or
+                abs(math.hypot(q.w, q.x, q.y, q.z) - 1.) > .001 or p.z < .225):
+            self.get_logger().warning('Expected a finite world pose with unit quaternion and z >= .225')
+            return
+        self.target = [p.x, p.y, p.z, *get_rpy(q)]
+
+    def publish(self):
+        ref = ChrReference()
+        ref.header.stamp = self.get_clock().now().to_msg()
+        ref.header.frame_id = 'world'
+        ref.source = 'palletrone_380'
+        p = ref.base_pose.position
+        # Simultaneous position and yaw jumps can starve one rotor pair of
+        # vertical thrust. Ramp the pose setpoint at the 100 Hz reference rate.
+        for i, rate in enumerate(self.rates):
+            delta = self.target[i] - self.command[i]
+            if i == 5:
+                delta = math.remainder(delta, 2 * math.pi)
+            self.command[i] += max(-.01 * rate, min(.01 * rate, delta))
+        p.x, p.y, p.z = self.command[:3]
+        set_rpy(ref.base_pose.orientation, *self.command[3:])
+        self.pub.publish(ref)
+
+    def key(self, k):
+        if k in ('q', chr(27)):
+            return False
+        if k == '?':
+            print(self.help_text, flush=True)
+            return True
+        if self.measured is None:
+            return True
+        if k in 'tgb' and self.boom_pub is not None:
+            # Positive rotation about body +Y lowers the +X end.
+            change = -1 if k == 't' else 1
+            self.boom_deg = 0. if k == 'b' else max(-15., min(15., self.boom_deg + change))
+            self.boom_pub.publish(Float64(data=self.boom_deg))
+            print(f'XM430 target {self.boom_deg:+.1f} deg', flush=True)
+            return True
+        if k == '0':
+            self.target = [0., 0., .65, 0., 0., 0.]
+        elif k == ' ':
+            p = self.measured.position
+            yaw = get_rpy(self.measured.orientation)[2]
+            self.target = [p.x, p.y, max(.25, p.z), 0., 0., yaw]
+            self.command = self.target.copy()
+        elif k in 'wsadrfikjluo':
+            idx = 'wsadrfikjluo'.index(k)
+            axis = idx // 2
+            step = (.10, .10, .05, math.radians(3), math.radians(3), math.radians(5))[axis]
+            self.target[axis] += step if idx % 2 == 0 else -step
+            self.target[2] = max(.25, self.target[2])
+            for i in (3, 4):
+                self.target[i] = max(-math.pi/15, min(math.pi/15, self.target[i]))
+        elif k != 'p':
+            return True
+        print('target xyz=[%.2f %.2f %.2f] m, rpy=[%.1f %.1f %.1f] deg' %
+              (*self.target[:3], *map(math.degrees, self.target[3:])), flush=True)
+        return True
+
+
+def keyboard(node, args):
+    if not sys.stdin.isatty():
+        raise SystemExit('Run in a terminal or use ros2 launch bringup palletrone_380.launch.py')
+    cmd = ['ros2', 'launch', 'bringup', 'palletrone_380.launch.py', 'external_reference:=true',
+           'state_source:=' + ('ground_truth' if args.ground_truth else 'ekf'),
+           'motor_lag:=' + ('false' if args.no_motor_lag else 'true'),
+           'render:=' + ('false' if args.headless else 'true'),
+           'record:=' + ('true' if args.record else 'false'), 'dob:=' + args.dob]
+    if args.boom:
+        cmd.append('boom:=true')
+    if args.grid is not None:
+        cmd.append(f'grid_m:={args.grid}')
+    log = Path.cwd() / 'log' / datetime.now().strftime('palletrone-380-%Y%m%d-%H%M%S.log')
+    log.parent.mkdir(exist_ok=True)
+    print(node.help_text, 'Log: ' + str(log), sep='\n', flush=True)
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    with log.open('w') as output:
+        sim = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=output,
+                               stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            tty.setcbreak(fd)
+            deadline = time.monotonic() + 25.
+            while rclpy.ok():
+                if sim.poll() is not None or (node.measured is None and time.monotonic() > deadline):
+                    raise SystemExit(f'Flight simulation unavailable. See {log}')
+                rclpy.spin_once(node, timeout_sec=.01)
+                if select.select([fd], [], [], 0)[0]:
+                    keys = os.read(fd, 64).decode(errors='ignore').lower()
+                    if not keys or not all(node.key(k) for k in keys):
+                        break
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            if sim.poll() is None:
+                sim.send_signal(signal.SIGINT)
+            sim.wait()
+            print('Palletrone simulation stopped', flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--boom', action='store_true',
+                        help='mount the XM430, gripper and 1 kg counterweight (T/G/B)')
+    parser.add_argument('--grid', type=float, metavar='METRES',
+                        help='floor grid spacing in metres (default 0.20, 0 for original floor)')
+    parser.add_argument('--headless', action='store_true')
+    parser.add_argument('--record', action='store_true')
+    parser.add_argument('--ground-truth', action='store_true')
+    parser.add_argument('--no-motor-lag', action='store_true')
+    parser.add_argument('--dob', choices=('config', 'true', 'false'), default='config')
+    parser.add_argument('--reference-only', action='store_true', help=argparse.SUPPRESS)
+    args = parser.parse_args(remove_ros_args(sys.argv)[1:])
+    if args.grid is not None and (not math.isfinite(args.grid) or args.grid < 0):
+        parser.error('--grid must be a finite, non-negative spacing in metres')
+    rclpy.init()
+    node = FlightReference(args.boom, not args.reference_only)
+    try:
+        if args.reference_only:
+            rclpy.spin(node)
+        else:
+            keyboard(node, args)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

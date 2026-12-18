@@ -22,4 +22,6 @@ ros2 launch bringup teleop.launch.py render:=true
 For WSL or an existing terminal, run `ros2 run bringup teleop_terminal`.
 The keyboard node reads this terminal directly. Q or Esc stops both the keyboard
 and simulation. Optional switches include `--record` (saves to `./bags`),
-`--headless` and `--ground-truth`. See [the sensor guide](../SENSORS_KO.md).
+`--headless`, `--ground-truth`, `--no-motor-lag` and `--rigid-mount`. Both launch
+files accept `motor_lag:=false` and `flexible_mount:=false` independently.
+See [the simulation guide](../SENSORS_KO.md).

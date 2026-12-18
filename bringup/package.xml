@@ -10,7 +10,13 @@
   <exec_depend>arm_controller</exec_depend>
   <exec_depend>chr_commander</exec_depend>
   <exec_depend>chr_controller</exec_depend>
+  <exec_depend>chr_description</exec_depend>
   <exec_depend>chr_mujoco</exec_depend>
+  <exec_depend>chr_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>ros2bag</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>palletrone_flight_controller</exec_depend>

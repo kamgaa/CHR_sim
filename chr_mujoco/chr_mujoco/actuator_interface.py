@@ -6,13 +6,14 @@ from rclpy.node import Node
 
 from chr_msgs.msg import ArmCommand, PalletroneCommand
 
-from .mujoco_plant import MuJoCoPlant
+from .mujoco_plant import FlightPlant
 
 
 class ActuatorInterface:
     """ROS callbacks and watchdogs for the two allowed plant command channels."""
 
-    def __init__(self, node: Node, plant: MuJoCoPlant, timeout_s: float):
+    def __init__(self, node: Node, plant: FlightPlant, timeout_s: float, *,
+                 with_arm: bool = True):
         if timeout_s <= 0.0:
             raise ValueError('command timeout must be positive')
         self._node = node
@@ -22,8 +23,10 @@ class ActuatorInterface:
         self._last_arm = None
         self._flight_sub = node.create_subscription(
             PalletroneCommand, '/chr/actuator/palletrone', self._on_flight, 1)
-        self._arm_sub = node.create_subscription(
-            ArmCommand, '/chr/actuator/arm', self._on_arm, 1)
+        self._arm_sub = None
+        if with_arm:
+            self._arm_sub = node.create_subscription(
+                ArmCommand, '/chr/actuator/arm', self._on_arm, 1)
 
     def _on_flight(self, message: PalletroneCommand) -> None:
         try:
@@ -51,7 +54,7 @@ class ActuatorInterface:
         now = self._node.get_clock().now()
         if self._is_stale(now, self._last_flight):
             self._plant.stop_flight()
-        if self._is_stale(now, self._last_arm):
+        if self._arm_sub is not None and self._is_stale(now, self._last_arm):
             self._plant.stop_arm()
 
     def _is_stale(self, now, last_command) -> bool:

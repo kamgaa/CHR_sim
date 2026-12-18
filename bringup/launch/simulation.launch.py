@@ -24,6 +24,7 @@ RECORDED_TOPICS = (
     '/chr/state',
     '/chr/ground_truth',
     '/chr/imu/raw',
+    '/chr/imu/combined',
     '/chr/imu/filtered',
     '/chr/rtk/fix',
     '/chr/reference',
@@ -33,6 +34,7 @@ RECORDED_TOPICS = (
     '/chr/actuator/arm',
     '/chr/diagnostics/flight',
     '/chr/diagnostics/ik',
+    '/chr/arm_mount',
     '/joint_states',
 )
 
@@ -64,6 +66,12 @@ def generate_launch_description():
     record = LaunchConfiguration('record')
     return LaunchDescription([
         DeclareLaunchArgument(
+            'flexible_mount', default_value='true', choices=['true', 'false'],
+            description='Allow passive roll and pitch at the arm attachment'),
+        DeclareLaunchArgument(
+            'motor_lag', default_value='true', choices=['true', 'false'],
+            description='Apply first-order rotor speed dynamics'),
+        DeclareLaunchArgument(
             'state_source', default_value='ekf', choices=['ekf', 'ground_truth'],
             description='Base feedback for /chr/state (IMU + RTK EKF or ideal state)'),
         DeclareLaunchArgument(
@@ -86,6 +94,9 @@ def generate_launch_description():
             name='chr_mujoco',
             parameters=[config('chr_mujoco', 'simulator.yaml'), {
                 'state_source': LaunchConfiguration('state_source'),
+                'flexible_mount': ParameterValue(
+                    LaunchConfiguration('flexible_mount'), value_type=bool),
+                'motor_lag': ParameterValue(LaunchConfiguration('motor_lag'), value_type=bool),
                 'render': ParameterValue(render, value_type=bool)}],
             output='screen'),
         Node(

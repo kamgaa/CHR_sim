@@ -8,17 +8,38 @@ chr_mujoco:
     initial_base_position: [0.0, 0.0, 1.2]
     initial_joint_position: [0.0, 0.0, 0.0]
     state_source: ekf  # simulation.launch.py also exposes state_source:=ground_truth
+    # Generic PX4 Gazebo X500 rotor speed lag, not measured CINE77 data.
+    # Set either direction to 0.0 for instantaneous response in that direction.
+    motor:
+      tau_up_s: 0.0125
+      tau_down_s: 0.025
+    # Scale the passive roll/pitch springs and dampers in chr.xml.
+    # Use flexible_mount:=false at launch to remove both axes completely.
+    mount:
+      stiffness_scale: 1.0  # > 0. Lower values allow more deflection under load.
+      damping_scale: 1.0    # >= 0. Lower values let oscillations last longer.
     sensors:
       seed: 42
       # Input densities in (m/s^2) and (rad/s) per sqrt(Hz), sampled at physics_hz
+      # Generic simulation settings in FLU axes. Tune for the intended scenario.
       accel_noise_density: 0.002
       gyro_noise_density: 0.0002
-      accel_bias_std: 0.02       # m/s^2
-      gyro_bias_std: 0.001      # rad/s
-      accel_bias_walk: 0.0003   # (m/s^2)/sqrt(s)
-      gyro_bias_walk: 0.00002   # (rad/s)/sqrt(s)
-      accel_lpf_hz: 30.0        # 0 bypasses the corresponding LPF
+      accel_bias_std: 0.02
+      gyro_bias_std: 0.001
+      accel_bias_walk: 0.0003
+      gyro_bias_walk: 0.00002
+      accel_lpf_hz: 30.0
       gyro_lpf_hz: 45.0
+      lpf_order: 2
+      combined_hz: 250.0
+      gyro_offset: [0.0, 0.0, 0.0]
+      # Synthetic vibration example. Order ax, ay, az, wx, wy, wz.
+      vibration_scale: 1.0
+      rotor_band_hz: [100.0, 100.0, 100.0, 100.0, 100.0, 100.0]
+      rotor_width_hz: [8.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+      rotor_rms: [0.5, 0.5, 0.5, 0.02, 0.02, 0.02]
+      broadband_rms: [0.05, 0.05, 0.05, 0.002, 0.002, 0.002]
+      gyro_resonance_rms: [0.0, 0.0, 0.0]
       gyro_calibration_s: 2.0   # simulated static preflight batch, 0 disables
       initial_yaw_rad: 0.0      # independent IMU heading prior
       # Local ENU, one antenna. Illustrative starting values, not hardware calibration.

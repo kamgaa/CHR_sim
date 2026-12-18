@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="Palletrone 380 XL430 | upright XL430">
+  <include file="palletrone.xml" />
+  <statistic center="0 0 .255" extent=".89" />
+  <visual>
+    <global azimuth="77" elevation="-27" offwidth="2000" offheight="1450" />
+    <quality shadowsize="2048" offsamples="4" />
+    <map znear=".014" zfar="40" shadowscale="1.4" fogstart="5" fogend="12" />
+    <headlight ambient=".46 .47 .48" diffuse=".44 .44 .45" specular=".12 .12 .12" />
+    <rgba haze=".79 .83 .86 1" />
+  </visual>
+  <asset>
+    <texture name="studio_sky" type="skybox" builtin="gradient" rgb1=".53 .63 .73" rgb2=".88 .91 .92" width="64" height="512" />
+    <material name="ground_material" rgba=".56 .58 .59 1" specular=".03" shininess=".15" reflectance="0" />
+  </asset>
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 .1" material="ground_material" contype="1" conaffinity="2" group="0" friction=".75 .01 .001" />
+    <light name="soft_key" directional="true" pos="-.8 -.9 2" dir=".42 .4 -1" diffuse=".7 .68 .64" specular=".22 .22 .22" castshadow="true" />
+    <light name="fill" directional="true" pos=".5 1 1.2" dir="-.4 -.6 -1" diffuse=".23 .26 .32" castshadow="false" />
+  </worldbody>
+</mujoco>
